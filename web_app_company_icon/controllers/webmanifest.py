@@ -17,36 +17,52 @@ STOCK_ICONS = {
     192: "/web/static/img/odoo-icon-192x192.png",
     512: "/web/static/img/odoo-icon-512x512.png",
 }
+OPAQUE_SIZES = {180}  # apple-touch-icon: iOS fills transparent areas with black, so it gets a solid white square
 PADDING = 0.08  # share of the edge that stays white around the image
+MIN_FAVICON_EDGE = 128  # smaller favicons (browsers need only 32 px) look like a dot on a 192/512 px icon
 
 
-def square_png(data, size):
-    """Image bytes -> PNG bytes of ``size`` x ``size``: the image centered on white with a small margin."""
+def square_png(data, size, opaque=False):
+    """Image bytes -> PNG bytes of ``size`` x ``size``: the image centered with a small margin. Transparency of the
+    image is kept (RGBA PNG on a transparent square); ``opaque`` puts it on a solid white square instead."""
     img = Image.open(io.BytesIO(data))
     img.load()
     img = img.convert("RGBA")
     inner = int(size * (1 - 2 * PADDING))
-    img.thumbnail((inner, inner), Image.LANCZOS)
-    canvas = Image.new("RGBA", (size, size), (255, 255, 255, 255))
+    # scale up as well as down: a small image must fill the icon instead of floating on a white square
+    scale = inner / max(img.width, img.height)
+    img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), (255, 255, 255, 255) if opaque else (0, 0, 0, 0))
     canvas.alpha_composite(img, ((size - img.width) // 2, (size - img.height) // 2))
     out = io.BytesIO()
-    canvas.convert("RGB").save(out, format="PNG", optimize=True)
+    (canvas.convert("RGB") if opaque else canvas).save(out, format="PNG", optimize=True)
     return out.getvalue()
 
 
 class WebManifest(webmanifest.WebManifest):
+    @staticmethod
+    def _edge(data):
+        """Shorter edge in pixels of an image (the largest size of an .ico), 0 when it cannot be read."""
+        try:
+            with Image.open(io.BytesIO(data)) as img:
+                return min(img.size)
+        except Exception:  # noqa: BLE001
+            return 0
+
     def _get_app_icon_source(self):
-        """Raw bytes of the image to use: favicon of the current website, else the company logo; None for the
-        Odoo default (a company that still has the default logo)."""
+        """Raw bytes of the image to use. Order: favicon of the current website when it is big enough
+        (MIN_FAVICON_EDGE), else the company logo, else a small favicon (scaled up, better than a dot),
+        else None for the Odoo default (a company that still has the default logo and no favicon)."""
         favicon = None
         if "website" in request.env:  # request.website is not set on backend routes
             favicon = request.env["website"].sudo().get_current_website().favicon
-        if favicon:
-            return base64.b64decode(favicon)
+        favicon = base64.b64decode(favicon) if favicon else None
+        if favicon and self._edge(favicon) >= MIN_FAVICON_EDGE:
+            return favicon
         company = request.env.company.sudo()
         if company.logo and not company.uses_default_logo:
             return base64.b64decode(company.logo)
-        return None
+        return favicon if favicon and self._edge(favicon) else None
 
     def _get_webmanifest(self):
         manifest = super()._get_webmanifest()
@@ -93,7 +109,7 @@ class WebManifest(webmanifest.WebManifest):
         png = None
         if source:
             try:
-                png = square_png(source, size)
+                png = square_png(source, size, opaque=size in OPAQUE_SIZES)
             except Exception:  # noqa: BLE001 - broken or unsupported image: stock icon
                 png = None
         if not png:
