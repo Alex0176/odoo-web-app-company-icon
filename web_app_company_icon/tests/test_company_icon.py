@@ -169,7 +169,7 @@ class TestCompanyIcon(HttpCase):
 
 
 def _favicon_on_white(edge=64, logo=(20, 20, 44, 44), color=(30, 90, 160)):
-    """A small opaque favicon: a coloured logo with a white hole in it, on a white background (grabpflege's case)."""
+    """A small opaque favicon: a coloured logo with a white hole in it, on a white background."""
     img = Image.new("RGB", (edge, edge), (255, 255, 255))
     box = Image.new("RGB", (logo[2] - logo[0], logo[3] - logo[1]), color)
     box.paste((255, 255, 255), (8, 8, 16, 16))  # white detail inside the logo
