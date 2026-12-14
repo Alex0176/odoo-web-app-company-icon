@@ -1,3 +1,17 @@
+**19.0.2.0.0 (2026-12-14)**
+
+* The icon is cropped to its visible content before it is scaled: transparent margins go; a light uniform background
+  that is connected to the image border (a logo on white, as in many favicons) becomes transparent, white parts
+  inside the logo stay. A coloured uniform background is kept, the image is only cropped to its content. Images with
+  a non-uniform border (photos, full-bleed icons) and plain one-colour images are not changed. The margin around the
+  content is 4 %.
+* A favicon is used for the app icon only when its visible content (after cropping) is at least 192 px, otherwise the
+  company logo is used; a small favicon stays the last resort.
+* New maskable icons (192 and 512 px) for Android launchers that cut the icon to a circle or a rounded square: full
+  bleed in the image's background colour (white without one), content inside the safe circle (80 % of the edge).
+  The manifest lists them with `"purpose": "maskable"` next to the `"any"` icons; the version of the icon URLs includes
+  a drawing revision, so installed apps fetch the new drawing.
+
 **19.0.1.1.2 (2026-12-13)**
 
 * Transparency is kept: the 192/512 px icons (and the offline page) are RGBA PNGs on a transparent square; only the

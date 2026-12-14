@@ -6,7 +6,7 @@ import io
 from PIL import Image
 
 from odoo import Command
-from odoo.tests import HttpCase, tagged
+from odoo.tests import BaseCase, HttpCase, tagged
 
 
 def _png(width, height, color):
@@ -23,6 +23,26 @@ class TestCompanyIcon(HttpCase):
         self.website = self.env["website"].sudo().get_current_website() if "website" in self.env else None
         if self.website:
             self.website.favicon = False
+
+    def test_manifest_lists_any_and_maskable_icons(self):
+        self.company.logo = _png(400, 100, (200, 0, 0))
+        icons = self.url_open("/web/manifest.webmanifest").json()["icons"]
+        self.assertEqual([(i["purpose"], i["sizes"]) for i in icons],
+                         [("any", "192x192"), ("any", "512x512"), ("maskable", "192x192"), ("maskable", "512x512")])
+        self.assertTrue(icons[2]["src"].startswith("/web/company_icon/maskable-192.png?v="), icons[2]["src"])
+        res = self.url_open(icons[3]["src"])
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(Image.open(io.BytesIO(res.content)).size, (512, 512))
+
+    def test_small_favicon_gives_way_to_the_logo_after_cropping(self):
+        if not self.website:
+            self.skipTest("no website module")
+        self.company.logo = _png(400, 100, (0, 0, 200))
+        # 64 px favicon whose logo is only 24 px: the visible content is below 192 px
+        self.website.favicon = base64.b64encode(_favicon_on_white())
+        res = self.url_open("/web/company_icon/192.png")
+        icon = Image.open(io.BytesIO(res.content))
+        self.assertEqual(icon.getpixel((96, 96)), (0, 0, 200, 255), "the company logo is the source")
 
     def test_default_logo_keeps_the_odoo_icon(self):
         self.company.logo = self.company._get_logo()
@@ -146,3 +166,81 @@ class TestCompanyIcon(HttpCase):
         img = img.convert("RGBA")
         box = img.getchannel("A").getbbox()
         return (box[2] - box[0]) / img.width if box else 0.0
+
+
+def _favicon_on_white(edge=64, logo=(20, 20, 44, 44), color=(30, 90, 160)):
+    """A small opaque favicon: a coloured logo with a white hole in it, on a white background (grabpflege's case)."""
+    img = Image.new("RGB", (edge, edge), (255, 255, 255))
+    box = Image.new("RGB", (logo[2] - logo[0], logo[3] - logo[1]), color)
+    box.paste((255, 255, 255), (8, 8, 16, 16))  # white detail inside the logo
+    img.paste(box, logo[:2])
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    return out.getvalue()
+
+
+@tagged("post_install", "-at_install")
+class TestIconDrawing(BaseCase):
+    def test_logo_on_white_is_cropped_and_loses_the_background(self):
+        from ..controllers.webmanifest import trim_image
+
+        img, background = trim_image(_favicon_on_white())
+        self.assertEqual(background, (255, 255, 255))
+        self.assertEqual(img.size, (24, 24), "cropped to the logo")
+        self.assertEqual(img.getpixel((2, 2)), (30, 90, 160, 255))
+        self.assertEqual(img.getpixel((12, 12))[3], 255, "white detail inside the logo stays opaque")
+        self.assertEqual(img.getpixel((12, 12))[:3], (255, 255, 255))
+
+    def test_icon_fills_the_square(self):
+        from ..controllers.webmanifest import square_png
+
+        icon = Image.open(io.BytesIO(square_png(_favicon_on_white(), 192)))
+        self.assertEqual(icon.mode, "RGBA")
+        self.assertEqual(icon.getpixel((2, 2))[3], 0, "transparent, not white")
+        self.assertGreaterEqual(icon.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()[0], 0)
+        x0, y0, x1, y1 = icon.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+        self.assertGreater(x1 - x0, 170, "the logo uses nearly the whole width")
+
+    def test_transparent_margins_are_cropped(self):
+        from ..controllers.webmanifest import trim_image
+
+        img = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        img.paste((200, 0, 0, 255), (80, 90, 120, 110))
+        out = io.BytesIO()
+        img.save(out, format="PNG")
+        self.assertEqual(trim_image(out.getvalue())[0].size, (40, 20))
+
+    def test_coloured_background_is_kept_but_cropped(self):
+        from ..controllers.webmanifest import trim_image
+
+        img = Image.new("RGB", (100, 100), (4, 21, 124))
+        img.paste((255, 255, 255), (30, 40, 70, 60))
+        out = io.BytesIO()
+        img.save(out, format="PNG")
+        cropped, background = trim_image(out.getvalue())
+        self.assertEqual(background, (4, 21, 124))
+        self.assertEqual(cropped.size, (40, 20))
+        self.assertEqual(cropped.getpixel((0, 0))[3], 255, "no transparency for a coloured background")
+
+    def test_plain_and_noisy_images_are_left_alone(self):
+        from ..controllers.webmanifest import trim_image
+
+        plain = io.BytesIO()
+        Image.new("RGB", (80, 40), (200, 0, 0)).save(plain, format="PNG")
+        self.assertEqual(trim_image(plain.getvalue())[0].size, (80, 40))
+        noisy = Image.effect_noise((64, 64), 80).convert("RGB")
+        out = io.BytesIO()
+        noisy.save(out, format="PNG")
+        self.assertEqual(trim_image(out.getvalue())[0].size, (64, 64))
+
+    def test_maskable_has_a_safe_margin_and_is_full_bleed(self):
+        from ..controllers.webmanifest import square_png
+
+        icon = Image.open(io.BytesIO(square_png(_favicon_on_white(), 512, maskable=True)))
+        self.assertEqual(icon.mode, "RGB")
+        self.assertEqual(icon.getpixel((0, 0)), (255, 255, 255), "full-bleed background")
+        self.assertEqual(icon.getpixel((511, 511)), (255, 255, 255))
+        dark = icon.convert("L").point(lambda v: 255 if v < 200 else 0).getbbox()
+        centre = 256
+        corner = ((dark[0] - centre) ** 2 + (dark[1] - centre) ** 2) ** 0.5
+        self.assertLessEqual(corner, 0.4 * 512 + 2, "the logo's corners stay inside the safe circle")
