@@ -3,7 +3,7 @@
 import base64
 import io
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from odoo import Command
 from odoo.tests import BaseCase, HttpCase, tagged
@@ -244,3 +244,18 @@ class TestIconDrawing(BaseCase):
         centre = 256
         corner = ((dark[0] - centre) ** 2 + (dark[1] - centre) ** 2) ** 0.5
         self.assertLessEqual(corner, 0.4 * 512 + 2, "the logo's corners stay inside the safe circle")
+
+    def test_maskable_round_logo_uses_the_safe_circle_fully(self):
+        """A round logo on a transparent favicon is scaled by its radius, not by the diagonal of its box."""
+        from ..controllers.webmanifest import square_png
+
+        src = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        ImageDraw.Draw(src).ellipse((8, 8, 247, 247), fill=(230, 190, 20, 255))
+        buf = io.BytesIO()
+        src.save(buf, format="PNG")
+        icon = Image.open(io.BytesIO(square_png(buf.getvalue(), 512, maskable=True)))
+        self.assertEqual(icon.getpixel((0, 0)), (255, 255, 255), "transparent content sits on white")
+        yellow = icon.convert("RGB").point(lambda v: 255 if v < 200 else 0).split()[2].getbbox()
+        diameter = yellow[2] - yellow[0]
+        self.assertGreaterEqual(diameter, 0.76 * 512, "round content fills about 80 % of the edge")
+        self.assertLessEqual(diameter, 0.82 * 512, "and stays inside the safe circle")

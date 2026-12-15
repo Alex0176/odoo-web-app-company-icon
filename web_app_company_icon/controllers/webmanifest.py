@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import io
+import math
 
 from PIL import Image, ImageChops, ImageDraw
 
@@ -77,6 +78,24 @@ def trim_image(data):
     return img, background
 
 
+def _content_radius(img):
+    """Distance of the farthest visible pixel (alpha above the threshold) from the centre of ``img``, in pixels of
+    ``img``. A round logo gives half its edge, a square one the half diagonal: the safe circle of a maskable icon
+    then fits the content instead of its bounding box. Measured on a reduced copy, so large images stay cheap."""
+    alpha = img.convert("RGBA").getchannel("A")
+    step = max(1, max(img.size) // 128)
+    small = alpha.resize((max(1, round(img.width / step)), max(1, round(img.height / step))), Image.BOX)
+    cx, cy = small.width / 2, small.height / 2
+    reach = 0.0
+    for i, value in enumerate(small.getdata()):
+        if value > ALPHA_THRESHOLD:
+            x, y = i % small.width, i // small.width
+            # the corner of the pixel farthest from the centre, so the content never pokes out of the circle
+            reach = max(reach, math.hypot(abs(x + 0.5 - cx) + 0.5, abs(y + 0.5 - cy) + 0.5))
+    reach *= step
+    return min(max(reach, 1.0), math.hypot(img.width, img.height) / 2)
+
+
 def square_png(data, size, opaque=False, maskable=False):
     """Image bytes -> PNG bytes of ``size`` x ``size``: the visible content centered with a small margin.
 
@@ -87,8 +106,7 @@ def square_png(data, size, opaque=False, maskable=False):
     the icon to a circle, a rounded square or a drop."""
     img, background = trim_image(data)
     if maskable:
-        box = MASKABLE_SAFE * size
-        scale = box / (img.width ** 2 + img.height ** 2) ** 0.5
+        scale = MASKABLE_SAFE * size / 2 / _content_radius(img)
         fill = (*background, 255) if background else (255, 255, 255, 255)
     else:
         scale = size * (1 - 2 * PADDING) / max(img.width, img.height)  # scale up as well as down

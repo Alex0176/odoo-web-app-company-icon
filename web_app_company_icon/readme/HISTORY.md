@@ -1,3 +1,9 @@
+**19.0.2.0.1 (2026-12-15)**
+
+* Maskable icons: the content is scaled by its real extent (distance of the farthest visible pixel from the centre)
+  instead of the diagonal of its bounding box. A round logo now fills about 80 % of the edge instead of about 57 %;
+  a square one is scaled as before. Reported by an installation with a round favicon.
+
 **19.0.2.0.0 (2026-12-14)**
 
 * The icon is cropped to its visible content before it is scaled: transparent margins go; a light uniform background
