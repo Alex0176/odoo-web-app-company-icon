@@ -1,3 +1,8 @@
+**19.0.2.0.2 (2026-12-15)**
+
+* The render revision that is part of the icon URL version (`?v=`) is raised, so that browsers and installed apps
+  fetch the maskable icons rendered by 19.0.2.0.1 instead of keeping the ones of 19.0.2.0.0.
+
 **19.0.2.0.1 (2026-12-15)**
 
 * Maskable icons: the content is scaled by its real extent (distance of the farthest visible pixel from the centre)

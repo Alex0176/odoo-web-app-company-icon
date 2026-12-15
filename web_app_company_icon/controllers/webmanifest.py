@@ -25,7 +25,7 @@ MASKABLE_SAFE = 0.8  # the content of a maskable icon must fit into a circle of 
 ALPHA_THRESHOLD = 8  # pixels with less alpha count as empty
 BACKGROUND_TOLERANCE = 28  # colour distance (sum over R, G, B) up to which a pixel still counts as the background
 BORDER_SHARE = 0.9  # share of the border pixels that must be the background for an opaque image to be cropped
-RENDER_REV = b"2"  # change when the drawing changes: it makes installed web apps fetch the new icons
+RENDER_REV = b"3"  # change when the drawing changes: it makes installed web apps fetch the new icons
 LIGHT_BACKGROUND = 225  # a uniform background whose R, G and B are all at least this high becomes transparent
 MARKER = (1, 254, 3)
 
